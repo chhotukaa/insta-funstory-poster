@@ -8,6 +8,9 @@ on:
         required: true
         type: choice
         options: [part1, part2, part3]
+  push:
+    paths:
+      - "trigger/*"
 
 permissions:
   contents: write
@@ -22,19 +25,31 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Decide which part to post
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PART="${{ inputs.part }}"
+          else
+            PART=$(git diff --name-only HEAD~1 HEAD -- trigger | head -1 | xargs -r basename)
+          fi
+          case "$PART" in part1|part2|part3) ;; *) echo "Not a valid part: '$PART'"; exit 1;; esac
+          echo "PART=$PART" >> "$GITHUB_ENV"
+          echo "Posting $PART"
       - name: Check the video link is public
         run: |
-          F=$(python3 -c "import json;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']=='${{ inputs.part }}'))")
+          F=$(python3 -c "import json,os;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']))")
           curl -sSIL "https://raw.githubusercontent.com/${{ github.repository }}/main/videos/$F" | grep -iE "^(HTTP|content-type|content-length)"
       - name: Publish
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
-          PART: ${{ inputs.part }}
         run: python3 post.py
       - name: Save the posted log
+        if: success()
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add posted.json || true
-          git diff --cached --quiet || (git commit -m "Log ${{ inputs.part }}" && git push)
+          git diff --cached --quiet || (git commit -m "Log $PART" && git pull --rebase origin main && git push)

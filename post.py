@@ -60,5 +60,17 @@ def main():
     posted[PART] = {"media_id": mid, "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     json.dump(posted, open("posted.json", "w", encoding="utf-8"), indent=2)
     print("PUBLISHED", PART, mid)
+    # Optional extras. A failure here never undoes the post.
+    try:
+        link = call("GET", f"/{mid}", {"fields": "permalink"}).get("permalink")
+        print("LINK:", link)
+    except SystemExit:
+        print("(could not read the post link)")
+    if item.get("first_comment"):
+        try:
+            call("POST", f"/{mid}/comments", {"message": item["first_comment"]})
+            print("first comment added (pin it by hand in the app)")
+        except SystemExit:
+            print("(first comment was not added; post it by hand)")
 
 main()
