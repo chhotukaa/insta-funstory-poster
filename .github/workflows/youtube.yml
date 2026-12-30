@@ -1,0 +1,62 @@
+name: Upload Short to YouTube
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: "Which part to upload (id from queue.json)"
+        required: true
+        type: string
+  push:
+    paths:
+      - "trigger_yt/*"
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: youtube-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Decide which part to upload
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PART="${{ inputs.part }}"
+          else
+            PART=$(git diff --name-only HEAD~1 HEAD -- trigger_yt | head -1 | xargs -r basename)
+          fi
+          case "$PART" in part[0-9]*|q[0-9]*) ;; *) echo "Not a valid part: '$PART'"; exit 1;; esac
+          echo "PART=$PART" >> "$GITHUB_ENV"
+          echo "Uploading $PART"
+      - name: Upload
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python3 post_youtube.py
+      - name: Save the log and remove the video if Instagram is done too
+        if: success()
+        run: |
+          F=$(python3 -c "import json,os;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']))")
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add posted_yt.json
+          if python3 -c "import json,os,sys;sys.exit(0 if os.environ['PART'] in json.load(open('posted.json')) else 1)"; then git rm -q --ignore-unmatch "videos/$F"; fi
+          git diff --cached --quiet || (git commit -m "Log YouTube upload of $PART" && git pull --rebase origin main && git push)
+      - name: Tell the owner if the upload failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "YouTube upload of ${PART:-a part} failed" \
+            --body "@${{ github.repository_owner }} Uploading ${PART:-a part} to YouTube failed. Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -1,0 +1,6 @@
+{
+  "privacy": "private",
+  "made_for_kids": null,
+  "synthetic_media": null,
+  "_note": "Owner decides made_for_kids and synthetic_media (AI label). Script refuses to upload while they are null. privacy stays private until the owner says to publish."
+}
