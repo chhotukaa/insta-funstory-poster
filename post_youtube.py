@@ -46,8 +46,17 @@ def main():
     if os.environ.get("DRY_RUN"): print("DRY_RUN: stopping before any network call"); return
     for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"):
         if not os.environ.get(k): die(f"secret {k} is missing")
-    data = urllib.parse.urlencode({"client_id": os.environ["YT_CLIENT_ID"], "client_secret": os.environ["YT_CLIENT_SECRET"],
-                                   "refresh_token": os.environ["YT_REFRESH_TOKEN"], "grant_type": "refresh_token"}).encode()
+    cid, csec, rtok = (os.environ[k].strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))
+    # Non-secret format checks only (booleans and lengths), to explain login failures in a public log.
+    print("secret format check:",
+          "client_id_ends_apps.googleusercontent.com=" + str(cid.endswith(".apps.googleusercontent.com")),
+          "client_id_is_playground_default=" + str(cid.startswith("407408718192")),
+          "client_secret_starts_GOCSPX-=" + str(csec.startswith("GOCSPX-")),
+          "refresh_token_starts_1//=" + str(rtok.startswith("1//")),
+          "had_extra_whitespace=" + str(any(os.environ[k] != os.environ[k].strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))),
+          "lens=" + "/".join(str(len(x)) for x in (cid, csec, rtok)))
+    data = urllib.parse.urlencode({"client_id": cid, "client_secret": csec,
+                                   "refresh_token": rtok, "grant_type": "refresh_token"}).encode()
     _, _, body = http(urllib.request.Request(TOKEN_URL, data=data))
     access = json.loads(body).get("access_token") or die("no access_token in token response")
     q = urllib.parse.urlencode({"uploadType": "resumable", "part": "snippet,status", "notifySubscribers": "false"})
