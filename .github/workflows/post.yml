@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: instagram-post
@@ -46,10 +47,20 @@ jobs:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
         run: python3 post.py
-      - name: Save the posted log
+      - name: Save the posted log and remove the used video
         if: success()
         run: |
+          F=$(python3 -c "import json,os;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']))")
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add posted.json || true
-          git diff --cached --quiet || (git commit -m "Log $PART" && git pull --rebase origin main && git push)
+          git rm -q --ignore-unmatch "videos/$F"
+          git diff --cached --quiet || (git commit -m "Log $PART and remove its video" && git pull --rebase origin main && git push)
+      - name: Tell the owner if posting failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Posting ${PART:-a part} failed" \
+            --body "@${{ github.repository_owner }} Posting ${PART:-a part} to Instagram failed. Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

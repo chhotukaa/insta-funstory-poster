@@ -1,0 +1,52 @@
+name: Health check
+
+on:
+  schedule:
+    - cron: "30 3 * * 1"   # every Monday, 9:00 AM IST
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/health.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Instagram token still works
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          req = urllib.request.Request(
+              f"https://graph.facebook.com/v25.0/{os.environ['IG_USER_ID']}?fields=username",
+              headers={"Authorization": "Bearer " + os.environ["IG_TOKEN"]})
+          try:
+              d = json.loads(urllib.request.urlopen(req, timeout=60).read().decode())
+          except urllib.error.HTTPError as e:
+              d = json.loads(e.read().decode() or "{}")
+              print("Token check failed:", d.get("error", {}).get("message", "unknown error"))
+              sys.exit(1)
+          print("Instagram token OK for", d.get("username"))
+          PY
+      - name: Repository size
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KB=$(gh api "repos/${{ github.repository }}" --jq .size)
+          echo "Repository size: ${KB} KB"
+          [ "$KB" -lt 500000 ] || { echo "The repository is over 500 MB"; exit 1; }
+      - name: Tell the owner if a check failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Health check failed: Instagram token or repo size" \
+            --body "@${{ github.repository_owner }} The weekly health check failed. Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
