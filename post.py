@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Publish one Reel from queue.json to Instagram (Instagram Login API).
+"""Publish one Reel from queue.json to Instagram (Facebook Login for Business / Unified login path).
 Env: IG_TOKEN, IG_USER_ID, GITHUB_REPOSITORY (owner/repo), PART (e.g. part1)
-Optional: IG_API_BASE (default https://graph.instagram.com/v25.0), DRY_RUN=1
+Optional: IG_API_BASE (default https://graph.facebook.com/v25.0), DRY_RUN=1
 The token is sent only in the Authorization header and is never printed."""
 import json, os, sys, time, urllib.request, urllib.parse, urllib.error
 
-BASE = os.environ.get("IG_API_BASE", "https://graph.instagram.com/v25.0").rstrip("/")
+BASE = os.environ.get("IG_API_BASE", "https://graph.facebook.com/v25.0").rstrip("/")
 TOKEN = os.environ.get("IG_TOKEN", "")
 UID = os.environ.get("IG_USER_ID", "")
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
