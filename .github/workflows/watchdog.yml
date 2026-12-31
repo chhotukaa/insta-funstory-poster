@@ -1,0 +1,43 @@
+name: Watchdog and release status
+
+on:
+  schedule:
+    - cron: "30 3 * * *"   # every day, 9:00 AM IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the watchdog
+        id: wd
+        continue-on-error: true
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python3 watchdog.py
+      - name: Open or update one issue if something needs the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.wd.outcome }}" = "failure" ]; then T="Watchdog: a login or token is broken"; elif grep -q '^- ' <(sed -n '/Reminders:/,$p' watchdog_report.txt); then T="Watchdog: things waiting for you"; else exit 0; fi
+          N=$(gh issue list --repo "${{ github.repository }}" --state open --search "\"$T\" in:title" --json number --jq '.[0].number')
+          BODY="@${{ github.repository_owner }}
+          $(cat watchdog_report.txt)
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -n "$N" ]; then gh issue comment "$N" --repo "${{ github.repository }}" --body "$BODY"; else gh issue create --repo "${{ github.repository }}" --title "$T" --body "$BODY"; fi
+      - name: Fail the run if a credential is broken
+        if: steps.wd.outcome == 'failure'
+        run: exit 1
