@@ -11,6 +11,7 @@ on:
     paths:
       - "trigger_yt/*"
       - "trigger_yt_thumb/*"
+      - "trigger_yt_public/*"
 
 permissions:
   contents: write
@@ -33,9 +34,10 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             PART="${{ inputs.part }}"
           else
-            PART=$(git diff --name-only HEAD~1 HEAD -- trigger_yt trigger_yt_thumb | head -1 | xargs -r basename)
+            PART=$(git diff --name-only HEAD~1 HEAD -- trigger_yt trigger_yt_thumb trigger_yt_public | head -1 | xargs -r basename)
           fi
           if git diff --name-only HEAD~1 HEAD -- trigger_yt_thumb | grep -q .; then echo "MODE=thumb" >> "$GITHUB_ENV"; fi
+          if git diff --name-only HEAD~1 HEAD -- trigger_yt_public | grep -q .; then echo "MODE=public" >> "$GITHUB_ENV"; fi
           case "$PART" in part[0-9]*|q[0-9]*) ;; *) echo "Not a valid part: '$PART'"; exit 1;; esac
           echo "PART=$PART" >> "$GITHUB_ENV"
           echo "Uploading $PART"
@@ -46,7 +48,7 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python3 post_youtube.py
       - name: Save the log and remove the video if Instagram is done too
-        if: success() && env.MODE != 'thumb'
+        if: success() && env.MODE != 'thumb' && env.MODE != 'public'
         run: |
           F=$(python3 -c "import json,os;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']))")
           git config user.name "github-actions"

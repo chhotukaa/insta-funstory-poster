@@ -49,6 +49,20 @@ def main():
     queue = json.load(open("queue.json", encoding="utf-8"))
     item = next((q for q in queue if q["id"] == PART), None)
     if not item: die(f"'{PART}' is not in queue.json")
+    if os.environ.get("MODE") == "public":
+        posted = json.load(open("posted_yt.json")) if os.path.exists("posted_yt.json") else {}
+        if PART not in posted: die(f"{PART} is not uploaded yet")
+        cfg = json.load(open("yt_config.json"))
+        body = json.dumps({"id": posted[PART]["video_id"], "status": {"privacyStatus": "public",
+            "selfDeclaredMadeForKids": bool(cfg["made_for_kids"]), "containsSyntheticMedia": bool(cfg["synthetic_media"]), "embeddable": True}}).encode()
+        req = urllib.request.Request("https://www.googleapis.com/youtube/v3/videos?part=status", data=body, method="PUT",
+            headers={"Authorization": "Bearer " + get_access(), "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r: r.read()
+        except urllib.error.HTTPError as e:
+            die(f"make-public failed: {e.code} {e.read().decode('utf-8','replace')[:400]}")
+        posted[PART]["privacy"] = "public"; json.dump(posted, open("posted_yt.json", "w"), indent=1)
+        print("NOW PUBLIC", PART, "https://youtu.be/" + posted[PART]["video_id"]); sys.exit(0)
     if os.environ.get("MODE") == "thumb":
         posted = json.load(open("posted_yt.json")) if os.path.exists("posted_yt.json") else {}
         if PART not in posted: die(f"{PART} is not uploaded yet, so no thumbnail can be set")
