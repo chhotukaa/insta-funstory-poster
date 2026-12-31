@@ -20,10 +20,40 @@ def http(req, timeout=600):
         body = e.read().decode("utf-8", "replace")[:600]
         die(f"HTTP {e.code} from {req.full_url.split('?')[0]}: {body}")
 
+
+def get_access():
+    for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"):
+        if not os.environ.get(k): die(f"secret {k} is missing")
+    cid, csec, rtok = (os.environ[k].strip() for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"))
+    data = urllib.parse.urlencode({"client_id": cid, "client_secret": csec,
+                                   "refresh_token": rtok, "grant_type": "refresh_token"}).encode()
+    _, _, body = http(urllib.request.Request(TOKEN_URL, data=data))
+    return json.loads(body).get("access_token") or die("no access_token in token response")
+
+def set_thumbnail(access, vid, part):
+    """Upload thumbs/<part>.jpg as the custom thumbnail (needs a verified channel). Non-fatal for the caller."""
+    f = os.path.join("thumbs", part + ".jpg")
+    if not os.path.exists(f):
+        print("no thumbnail file", f); return False
+    img = open(f, "rb").read()
+    url = os.environ.get("YT_THUMB_URL", "https://www.googleapis.com/upload/youtube/v3/thumbnails/set") + "?" + urllib.parse.urlencode({"videoId": vid})
+    req = urllib.request.Request(url, data=img, method="POST", headers={
+        "Authorization": f"Bearer {access}", "Content-Type": "image/jpeg", "Content-Length": str(len(img))})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r: r.read()
+        print("THUMBNAIL SET for", vid); return True
+    except urllib.error.HTTPError as e:
+        print("THUMBNAIL FAILED:", e.code, e.read().decode("utf-8", "replace")[:500]); return False
+
 def main():
     queue = json.load(open("queue.json", encoding="utf-8"))
     item = next((q for q in queue if q["id"] == PART), None)
     if not item: die(f"'{PART}' is not in queue.json")
+    if os.environ.get("MODE") == "thumb":
+        posted = json.load(open("posted_yt.json")) if os.path.exists("posted_yt.json") else {}
+        if PART not in posted: die(f"{PART} is not uploaded yet, so no thumbnail can be set")
+        ok = set_thumbnail(get_access(), posted[PART]["video_id"], PART)
+        sys.exit(0 if ok else 1)
     yt = item.get("youtube")
     if not yt: die(f"{PART} has no 'youtube' block in queue.json")
     cfg = json.load(open("yt_config.json", encoding="utf-8"))
@@ -73,5 +103,6 @@ def main():
     posted[PART] = {"video_id": vid, "privacy": cfg["privacy"], "time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     json.dump(posted, open("posted_yt.json", "w"), indent=1)
     print("UPLOADED", PART, "https://youtu.be/" + vid)
+    set_thumbnail(access, vid, PART)
 
 main()
