@@ -47,17 +47,33 @@ jobs:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
         run: python3 post.py
+      - name: Also post to the Facebook Page (never blocks Instagram)
+        id: fb
+        continue-on-error: true
+        env:
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          MODE: post
+        run: python3 post_facebook.py
       - name: Save the posted log and remove the used video
         if: success()
         run: |
           F=$(python3 -c "import json,os;print(next(q['file'] for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']))")
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add posted.json || true
+          git add posted.json posted_fb.json || true
           # keep the video while a YouTube upload is still pending for it
           KEEP=$(python3 -c "import json,os;q=next(q for q in json.load(open('queue.json',encoding='utf-8')) if q['id']==os.environ['PART']);y=json.load(open('posted_yt.json')) if os.path.exists('posted_yt.json') else {};print('1' if q.get('youtube') and os.environ['PART'] not in y else '0')")
           [ "$KEEP" = "1" ] || git rm -q --ignore-unmatch "videos/$F"
           git diff --cached --quiet || (git commit -m "Log $PART and remove its video" && git pull --rebase origin main && git push)
+      - name: Tell the owner if the Facebook post failed
+        if: steps.fb.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "Facebook post of ${PART:-a part} failed (Instagram was fine)" \
+            --body "@${{ github.repository_owner }} Instagram posted, but the Facebook Page post failed. Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
       - name: Tell the owner if posting failed
         if: failure()
         env:
