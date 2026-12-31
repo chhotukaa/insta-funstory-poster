@@ -1,0 +1,36 @@
+name: Facebook Page check or post
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = only test the token (posts nothing); post = publish the part"
+        required: true
+        type: choice
+        options: [check, post]
+      part:
+        description: "Part id (needed for post)"
+        required: false
+        default: "part1"
+
+permissions:
+  contents: write
+
+jobs:
+  fb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          MODE: ${{ inputs.mode }}
+          PART: ${{ inputs.part }}
+        run: python3 post_facebook.py
+      - name: Save the log
+        if: success() && inputs.mode == 'post'
+        run: |
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add posted_fb.json; git diff --cached --quiet || (git commit -m "Log Facebook post" && git pull --rebase origin main && git push)
